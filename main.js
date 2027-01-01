@@ -20,7 +20,7 @@ function setData(o,n,isEx,assume=false){
   $('mode').textContent=sample?'Данные примера':'Ваши файлы';$('mode').classList.toggle('live',!sample);
   const changed=all.filter(r=>r.kind!=='same').length,flag=all.filter(r=>matches(r,'flag')).length;
   $('totalText').replaceChildren(E('strong','',changed+' из '+all.length),document.createTextNode(' позиций с расхождениями'));
-  const reportDesc=$('reportDesc');reportDesc.textContent=flag?('• Проверить вручную: '+flag):'• Нет строк, требующих проверки';reportDesc.classList.toggle('needs-check',flag>0);
+  const reportDesc=$('reportDesc');reportDesc.textContent=flag?('Проверить вручную: '+flag):'Нет строк, требующих проверки';reportDesc.classList.toggle('needs-check',flag>0);
   $('exampleNote').textContent=(sample?'Цены и артикулы примера вымышлены. ':'')+'Сравниваются цены в рублях за указанную единицу, а не стоимость заказа.'+(all.some(r=>r.nameChanged&&r.delta)?' Переименование может одновременно относиться к изменению цены и к ручной проверке.':'');
   $('reset').hidden=sample;renderList();
 }
@@ -57,13 +57,18 @@ function expansion(r,i){
   const c=E('div','context-grid');c.append(contextSide(r.old,old,'А / Старый прайс'),contextSide(r.now,now,'Б / Новый прайс'));td.append(c);tr.append(td);return tr;
 }
 function renderList(){
-  const f=$('filters');f.replaceChildren();for(const [key,label] of Object.entries(filters)){
-    const count=all.filter(x=>matches(x,key)).length;
-    if(!count&&key!==filter&&key!=='changes'&&key!=='all')continue;
-    const b=E('button','filter'+(key==='flag'?' flag-filter':''));b.type='button';b.dataset.filter=key;b.setAttribute('aria-pressed',String(filter===key));b.append(E('span','',label),E('span','count',count));
-    b.onclick=()=>{filter=key;limit=40;expanded=null;renderList();$('filters').querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});announce(label+': '+count)};
-    f.append(b);
-  }
+  const f=$('filters');f.replaceChildren();
+  const mainKeys=['changes','flag','up'],secondaryKeys=['down','added','gone','same','all'],counts=new Map(Object.entries(filters).map(([key])=>[key,all.filter(x=>matches(x,key)).length]));
+  function choose(key){filter=key;limit=40;expanded=null;renderList();const target=mainKeys.includes(key)?$('filters').querySelector('[data-filter="'+key+'"]'):$('filters').querySelector('.extra-summary');target?.focus({preventScroll:true});announce(filters[key]+': '+counts.get(key))}
+  const makeFilter=key=>{
+    const b=E('button','filter'+(key==='flag'?' flag-filter':''));b.type='button';b.dataset.filter=key;b.setAttribute('aria-pressed',String(filter===key));b.append(E('span','filter-label',filters[key]),E('span','count',counts.get(key)));b.onclick=()=>choose(key);return b;
+  };
+  for(const key of mainKeys)f.append(makeFilter(key));
+  const extra=E('details','extra-filter'),summary=E('summary','extra-summary'),active=secondaryKeys.includes(filter);
+  summary.setAttribute('aria-label',active?'Другие фильтры, выбран '+filters[filter]:'Другие фильтры');
+  if(active){summary.classList.add('secondary-active');summary.append(E('span','extra-label',filter==='same'?'Без изм.':filters[filter]),E('span','count',counts.get(filter)));}else summary.append(E('span','extra-label','Ещё'));
+  summary.append(E('span','disclosure-mark','⌄'));extra.append(summary);
+  const options=E('div','extra-menu');for(const key of secondaryKeys)options.append(makeFilter(key));extra.append(options);f.append(extra);
   const needle=query.trim().toLocaleLowerCase('ru');
   const visible=all.filter(r=>matches(r,filter)).filter(r=>!needle||[r.code,r.title,...r.old.map(x=>x.title),...r.now.map(x=>x.title)].join(' ').toLocaleLowerCase('ru').includes(needle));
   const target=$('rows');target.replaceChildren();
@@ -84,6 +89,8 @@ function renderList(){
   $('more').replaceChildren();if(visible.length>limit){const b=E('button','more','Показать ещё · осталось '+(visible.length-limit));b.type='button';b.onclick=()=>{const oldLimit=limit;limit+=40;renderList();const first=visible[oldLimit];$('rows').querySelector('[data-row-index="'+all.indexOf(first)+'"] .context-toggle')?.focus({preventScroll:true})};$('more').append(b)}
   $('rowfoot').textContent='Показано '+Math.min(limit,visible.length)+' из '+visible.length;
 }
+document.addEventListener('click',e=>{const a=$('filters').querySelector('.extra-filter[open]');if(a&&!a.contains(e.target))a.open=false});
+document.addEventListener('keydown',e=>{const a=$('filters').querySelector('.extra-filter[open]');if(a&&e.key==='Escape'){a.open=false;a.querySelector('summary').focus({preventScroll:true})}});
 $('query').addEventListener('input',e=>{query=e.target.value;limit=40;expanded=null;renderList()});
 $('clearQuery').onclick=()=>{$('query').value='';query='';limit=40;expanded=null;renderList();$('query').focus()};
 function example(){setData(S.unpack(sampleA,[0,1,2,3]),S.unpack(sampleB,[0,1,2,3]),true)}
@@ -112,6 +119,7 @@ function fileSection(i){
   };
 }
 function enable(){
+  $('import').dataset.empty=String(!files.some(Boolean)&&!reading.some(Boolean)&&!pending);
   $('compare').disabled=reading.some(Boolean)||!files.every(Boolean)||!maps.every(m=>m&&m[0]>=0&&m[2]>=0);
   $('toggleMapping').disabled=!files.some(Boolean);$('assumeLine').hidden=!maps.some(m=>m&&m[3]<0);
   if($('assumeLine').hidden)$('assumeUnit').checked=false;
